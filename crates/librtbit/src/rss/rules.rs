@@ -300,10 +300,23 @@ fn find_tagged(lower: &str) -> Option<usize> {
 
 fn find_crossed(lower: &str) -> Option<usize> {
     let bytes = lower.as_bytes();
-    bytes.iter().enumerate().find_map(|(index, _)| {
+    let mut index = 0;
+    while index + 3 < bytes.len() {
         let at_boundary = index == 0 || !bytes[index - 1].is_ascii_alphanumeric();
-        (at_boundary && parse_crossed(&lower[index..]).is_some()).then_some(index)
-    })
+        if bytes[index].is_ascii_digit()
+            && at_boundary
+            && let Some((season, after_season)) = read_number(lower, index)
+            && bytes.get(after_season) == Some(&b'x')
+            && bytes.get(after_season + 1).is_some_and(u8::is_ascii_digit)
+            && let Some((episode, _)) = read_number(lower, after_season + 1)
+            && season > 0
+            && episode > 0
+        {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
 }
 
 /// Decision returned when checking tracked series against a feed item.
@@ -636,6 +649,18 @@ mod tests {
         assert_eq!(
             series_key("Better Call Saul S06E01 2160p"),
             "better call saul"
+        );
+    }
+
+    #[test]
+    fn series_key_handles_multibyte_utf8_titles() {
+        assert_eq!(
+            series_key("[SubsPlease] Show・Title S01E02 (1080p) [ABC123].mkv"),
+            "subsplease show title"
+        );
+        assert_eq!(
+            series_key("[Group] Anime・Season 2x05 [1080p].mkv"),
+            "group anime season"
         );
     }
 

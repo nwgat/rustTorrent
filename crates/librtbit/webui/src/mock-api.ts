@@ -729,6 +729,15 @@ let mockRssNotifications: RssNotificationTarget[] = [
     pushover_user_key: null,
     has_pushover_api_token: false,
     has_pushbullet_token: false,
+    include_show: true,
+    include_episode: true,
+    include_quality: true,
+    include_release_group: true,
+    include_title: true,
+    include_feed: true,
+    title_template: null,
+    message_template: null,
+    webhook_body_template: null,
   },
 ];
 
@@ -851,6 +860,15 @@ export const MockRssAPI = {
         pushover_user_key: body.pushover_user_key ?? null,
         has_pushover_api_token: !!body.pushover_api_token,
         has_pushbullet_token: !!body.pushbullet_token,
+        include_show: body.include_show,
+        include_episode: body.include_episode,
+        include_quality: body.include_quality,
+        include_release_group: body.include_release_group,
+        include_title: body.include_title,
+        include_feed: body.include_feed,
+        title_template: body.title_template ?? null,
+        message_template: body.message_template ?? null,
+        webhook_body_template: body.webhook_body_template ?? null,
       },
     ];
   },
@@ -869,6 +887,15 @@ export const MockRssAPI = {
               !!body.pushover_api_token || entry.has_pushover_api_token,
             has_pushbullet_token:
               !!body.pushbullet_token || entry.has_pushbullet_token,
+            include_show: body.include_show,
+            include_episode: body.include_episode,
+            include_quality: body.include_quality,
+            include_release_group: body.include_release_group,
+            include_title: body.include_title,
+            include_feed: body.include_feed,
+            title_template: body.title_template ?? null,
+            message_template: body.message_template ?? null,
+            webhook_body_template: body.webhook_body_template ?? null,
           }
         : entry,
     );

@@ -331,12 +331,12 @@ pub async fn send_notification(
             let resp = client
                 .post(PUSHOVER_API_URL)
                 .timeout(NOTIFY_TIMEOUT)
-                .form(&[
-                    ("token", token),
-                    ("user", user),
-                    ("title", title.as_str()),
-                    ("message", body.as_str()),
-                ])
+                .json(&serde_json::json!({
+                    "token": token,
+                    "user": user,
+                    "title": title,
+                    "message": body,
+                }))
                 .send()
                 .await
                 .context("Pushover request failed")?;

@@ -506,7 +506,7 @@ export interface RssSeries {
   release_group: string | null;
   feed_names: string[];
   category: string | null;
-  /** Optional destination directory override; supports `{season}` and `{season_padded}`. */
+  /** Optional destination directory override; supports `{show}`, `{season}`, and `{season_padded}`. */
   destination_path?: string | null;
   enabled: boolean;
   latest_season: number | null;

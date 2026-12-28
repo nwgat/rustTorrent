@@ -542,6 +542,7 @@ pub async fn h_rss_series_catch_up(
         let category = series.category.clone().or_else(|| entry.item.category.clone());
         let output_folder_root = rules::resolve_series_destination(
             series.destination_path.as_deref(),
+            Some(series.name.as_str()),
             Some(rules::Episode {
                 season: entry.season,
                 episode: entry.episode,

@@ -744,11 +744,11 @@ const SeriesModal: React.FC<{
               className={inputCls}
               value={destinationPath}
               onChange={(e) => setDestinationPath(e.target.value)}
-              placeholder="e.g. /path/to/tv/show/season {season}/"
+              placeholder="e.g. /path/to/tv/{show}/season {season}/"
             />
             <p className="text-[11px] text-tertiary mt-1">
               Optional. Leave empty for the default folder. Supports{" "}
-              <code>{"{season}"}</code> (e.g. 1) and{" "}
+              <code>{"{show}"}</code>, <code>{"{season}"}</code> (e.g. 1), and{" "}
               <code>{"{season_padded}"}</code> (e.g. 01).
             </p>
           </div>

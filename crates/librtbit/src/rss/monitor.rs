@@ -363,8 +363,15 @@ impl RssMonitor {
                 }
             };
 
-            let output_folder_root =
-                rules::resolve_series_destination(destination_path.as_deref(), parsed_episode);
+            let matched_series_name = matched_series_id
+                .as_deref()
+                .and_then(|sid| series_list.iter().find(|s| s.id == sid))
+                .map(|s| s.name.as_str());
+            let output_folder_root = rules::resolve_series_destination(
+                destination_path.as_deref(),
+                matched_series_name,
+                parsed_episode,
+            );
 
             info!(feed = %feed.name, title = %title, url = %url, "Auto-downloading RSS item");
 

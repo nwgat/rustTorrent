@@ -786,6 +786,7 @@ export const MockRssAPI = {
     release_group: string | null;
     feed_names: string[];
     category: string | null;
+    destination_path: string | null;
     enabled: boolean;
   }) => {
     mockRssSeries = [
@@ -807,6 +808,7 @@ export const MockRssAPI = {
       release_group: string | null;
       feed_names: string[];
       category: string | null;
+      destination_path: string | null;
       enabled: boolean;
     },
   ) => {

@@ -253,6 +253,8 @@ export interface TorrentStats {
   error: string | null;
   file_progress: number[];
   progress_bytes: number;
+  /** All-time upload, across restarts and pauses. */
+  uploaded_bytes: number;
   queued_for_init?: boolean;
   finished: boolean;
   total_bytes: number;
@@ -267,6 +269,16 @@ export interface TorrentStats {
   avg_piece_availability?: number;
   queue_state?: "Active" | "Queued" | "ManuallyPaused";
   queue_position?: number;
+  /** Set while the torrent's files are being moved. */
+  moving?: MoveProgress;
+  /** Why the last move failed. */
+  move_error?: string;
+}
+
+export interface MoveProgress {
+  destination: string;
+  total_bytes: number;
+  moved_bytes: number;
 }
 
 export interface TorrentLimits {
@@ -709,6 +721,8 @@ export interface RtbitAPI {
   start: (index: number) => Promise<void>;
   recheck: (index: number) => Promise<void>;
   setLocation: (index: number, location: string) => Promise<void>;
+  /** Keep the torrent in `folder`; a multi-file torrent keeps its subfolder. */
+  setSavePath: (index: number, folder: string) => Promise<void>;
   addTrackers: (index: number, trackers: string[]) => Promise<void>;
   forget: (index: number) => Promise<void>;
   delete: (index: number) => Promise<void>;

@@ -6,12 +6,14 @@ import { TorrentActions } from "./buttons/TorrentActions";
 import { IconButton } from "./buttons/IconButton";
 import { ProgressBar } from "./ProgressBar";
 import { Speed } from "./Speed";
+import { uploadedTotal } from "../helper/uploadTotals";
 import { formatBytes } from "../helper/formatBytes";
 import { getCompletionETA } from "../helper/getCompletionETA";
 import { StatusIcon } from "./StatusIcon";
 import { Button } from "./buttons/Button";
 import { API } from "../http-api";
 import { isMissingFilesError } from "../helper/missingFiles.js";
+import { MoveStatus } from "./MoveStatus";
 
 export const TorrentCardContent: React.FC<{
   torrent: TorrentListItem;
@@ -39,7 +41,7 @@ export const TorrentCardContent: React.FC<{
     return `${peer_stats.live} / ${peer_stats.seen}`;
   };
 
-  const totalUploadedBytes = statsResponse?.live?.snapshot.uploaded_bytes ?? 0;
+  const totalUploadedBytes = uploadedTotal(statsResponse);
   const ratio = statsResponse?.ratio;
   const queuePosition = statsResponse?.queue_position;
   const isSequential = statsResponse?.sequential;
@@ -85,6 +87,10 @@ export const TorrentCardContent: React.FC<{
               {torrent.name}
             </div>
           </div>
+          <MoveStatus
+            stats={statsResponse}
+            className="text-xs sm:text-sm break-all"
+          />
           {error ? (
             <div className="text-error">
               <p>

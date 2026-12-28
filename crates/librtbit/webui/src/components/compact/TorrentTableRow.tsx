@@ -4,6 +4,9 @@ import {
   STATE_INITIALIZING,
 } from "../../api-types";
 import { StatusIcon } from "../StatusIcon";
+import { MoveStatus } from "../MoveStatus";
+import { moveLabel } from "../../helper/moveLabel";
+import { uploadedTotal, uploadRatio } from "../../helper/uploadTotals";
 import { formatBytes } from "../../helper/formatBytes";
 import { formatRateLimit } from "../../helper/formatRateLimit";
 import { formatSecondsToTime } from "../../helper/formatSecondsToTime";
@@ -114,7 +117,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
 
   const downloadSpeed = stats?.live?.download_speed?.human_readable ?? "-";
   const uploadSpeed = stats?.live?.upload_speed?.human_readable ?? "-";
-  const uploadedBytes = stats?.live?.snapshot.uploaded_bytes ?? 0;
+  const uploadedBytes = uploadedTotal(stats);
 
   const peerStats = stats?.live?.snapshot.peer_stats;
   const peersDisplay = peerStats ? `${peerStats.live}/${peerStats.seen}` : "-";
@@ -209,6 +212,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
                 {error}
               </div>
             )}
+            <MoveStatus stats={stats} className="truncate text-sm" />
           </td>
         );
       case "size":
@@ -332,12 +336,13 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
           </td>
         );
       case "state": {
-        const badge = stateBadge(
-          state,
-          finished,
-          error,
-          stats?.queue_state === "Queued",
-        );
+        // The torrent is paused while it moves; say what is really happening.
+        const badge = stats?.moving
+          ? {
+              label: moveLabel(stats.moving),
+              cls: "bg-primary/15 text-primary",
+            }
+          : stateBadge(state, finished, error, stats?.queue_state === "Queued");
         return (
           <td
             role="gridcell"
@@ -369,9 +374,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
         const ratioDisplay =
           ratio != null
             ? ratio.toFixed(2)
-            : totalBytes > 0
-              ? (uploadedBytes / totalBytes).toFixed(2)
-              : "0.00";
+            : uploadRatio(stats).toFixed(2);
         return (
           <td
             role="gridcell"

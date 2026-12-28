@@ -227,6 +227,22 @@ fn find_anime_dashed(lower: &str) -> Option<(usize, Episode)> {
     None
 }
 
+/// An `NxM` marker starting exactly at byte `index`. The leading digit check
+/// also keeps callers from needing `index` to be a character boundary.
+fn crossed_at(lower: &str, index: usize) -> Option<Episode> {
+    let bytes = lower.as_bytes();
+    let at_boundary = index == 0 || !bytes[index - 1].is_ascii_alphanumeric();
+    if !bytes[index].is_ascii_digit() || !at_boundary {
+        return None;
+    }
+    let (season, after_season) = read_number(lower, index)?;
+    if bytes.get(after_season) != Some(&b'x') {
+        return None;
+    }
+    let (episode, _) = read_number(lower, after_season + 1)?;
+    (season > 0 && episode > 0).then_some(Episode { season, episode })
+}
+
 /// If the text immediately before ` - ` ends with a standalone season marker
 /// such as ` S2` or ` S02`, return the start index of that token and the season.
 fn detect_trailing_season(lower: &str, dash_start: usize) -> (usize, u32) {
@@ -371,24 +387,7 @@ fn find_tagged(lower: &str) -> Option<(usize, Episode)> {
 }
 
 fn find_crossed(lower: &str) -> Option<(usize, Episode)> {
-    let bytes = lower.as_bytes();
-    let mut index = 0;
-    while index + 3 < bytes.len() {
-        let at_boundary = index == 0 || !bytes[index - 1].is_ascii_alphanumeric();
-        if bytes[index].is_ascii_digit()
-            && at_boundary
-            && let Some((season, after_season)) = read_number(lower, index)
-            && bytes.get(after_season) == Some(&b'x')
-            && bytes.get(after_season + 1).is_some_and(u8::is_ascii_digit)
-            && let Some((episode, _)) = read_number(lower, after_season + 1)
-            && season > 0
-            && episode > 0
-        {
-            return Some((index, Episode { season, episode }));
-        }
-        index += 1;
-    }
-    None
+    (0..lower.len()).find_map(|index| crossed_at(lower, index).map(|ep| (index, ep)))
 }
 
 /// Decision returned when checking tracked series against a feed item.
@@ -577,6 +576,20 @@ pub fn decide_series(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Feed titles are untrusted text, and a panic aborts the process.
+    #[test]
+    fn series_key_accepts_non_ascii_titles() {
+        assert_eq!(series_key("Show 2x05 Pok\u{e9}mon"), "show");
+        series_key("Pok\u{e9}mon S01E01 1080p");
+        series_key("[G] \u{846c}\u{9001} - 05");
+    }
+
+    #[test]
+    fn crossed_titles_keep_their_series_name() {
+        assert_eq!(series_key("Show A 2x05 720p"), "show a");
+        assert_eq!(series_key("Show B 2x05 720p"), "show b");
+    }
 
     fn rule(pattern: &str, category: &str) -> RssRule {
         RssRule {

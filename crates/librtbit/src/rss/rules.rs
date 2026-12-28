@@ -469,30 +469,36 @@ pub struct SeriesMatch {
     pub destination_path: Option<String>,
 }
 
-/// Resolve a series destination path for a parsed episode.
+/// Resolve a series destination path for a show and parsed episode.
 ///
-/// Empty or whitespace-only paths return `None`. When an episode is present,
-/// `{season}` expands to the season number (e.g. `1`) and `{season_padded}` /
-/// `{season:02}` expand to a zero-padded two-digit season (e.g. `01`).
+/// Empty or whitespace-only paths return `None`. When provided, `{show}`
+/// expands to the show name (with `/` and `\` replaced by spaces). When an
+/// episode is present, `{season}` expands to the season number (e.g. `1`) and
+/// `{season_padded}` / `{season:02}` expand to a zero-padded two-digit season
+/// (e.g. `01`).
 pub fn resolve_series_destination(
     destination_path: Option<&str>,
+    show: Option<&str>,
     episode: Option<Episode>,
 ) -> Option<String> {
     let trimmed = destination_path?.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let Some(ep) = episode else {
-        return Some(trimmed.to_string());
-    };
-    let season = ep.season.to_string();
-    let season_padded = format!("{:02}", ep.season);
-    Some(
-        trimmed
+    let mut resolved = trimmed.to_string();
+    if let Some(show_name) = show.map(str::trim).filter(|s| !s.is_empty()) {
+        let safe_show = show_name.replace(['/', '\\'], " ");
+        resolved = resolved.replace("{show}", safe_show.trim());
+    }
+    if let Some(ep) = episode {
+        let season = ep.season.to_string();
+        let season_padded = format!("{:02}", ep.season);
+        resolved = resolved
             .replace("{season_padded}", &season_padded)
             .replace("{season:02}", &season_padded)
-            .replace("{season}", &season),
-    )
+            .replace("{season}", &season);
+    }
+    Some(resolved)
 }
 
 /// Check whether `title` contains `quality` (case-insensitive) with
@@ -1070,42 +1076,66 @@ mod tests {
     }
 
     #[test]
-    fn resolve_series_destination_supports_literal_and_season_placeholders() {
-        assert_eq!(resolve_series_destination(None, None), None);
-        assert_eq!(resolve_series_destination(Some("   "), None), None);
+    fn resolve_series_destination_supports_literal_and_placeholders() {
+        assert_eq!(resolve_series_destination(None, None, None), None);
+        assert_eq!(resolve_series_destination(Some("   "), None, None), None);
 
         let tv_ep = parse_episode("Severance.S02E01.1080p.WEB-DL-FLUX.mkv");
         assert_eq!(
-            resolve_series_destination(Some("/path/to/tv/show/season 1/"), tv_ep),
+            resolve_series_destination(Some("/path/to/tv/show/season 1/"), Some("Severance"), tv_ep),
             Some("/path/to/tv/show/season 1/".to_string())
         );
         assert_eq!(
-            resolve_series_destination(Some("/path/to/tv/show/season {season}/"), tv_ep),
-            Some("/path/to/tv/show/season 2/".to_string())
+            resolve_series_destination(
+                Some("/path/to/tv/{show}/season {season}/"),
+                Some("Severance"),
+                tv_ep
+            ),
+            Some("/path/to/tv/Severance/season 2/".to_string())
         );
         assert_eq!(
-            resolve_series_destination(Some("/path/to/tv/show/S{season_padded}"), tv_ep),
+            resolve_series_destination(
+                Some("/path/to/tv/show/S{season_padded}"),
+                Some("Severance"),
+                tv_ep
+            ),
             Some("/path/to/tv/show/S02".to_string())
         );
         assert_eq!(
-            resolve_series_destination(Some("/path/to/tv/show/S{season:02}"), tv_ep),
+            resolve_series_destination(
+                Some("/path/to/tv/show/S{season:02}"),
+                Some("Severance"),
+                tv_ep
+            ),
             Some("/path/to/tv/show/S02".to_string())
         );
 
         let anime_ep = parse_episode("[SubsPlease] Example Show - 01 (1080p) [ABCDEF12].mkv");
         assert_eq!(
-            resolve_series_destination(Some("/path/to/anime/show/season 1"), anime_ep),
-            Some("/path/to/anime/show/season 1".to_string())
+            resolve_series_destination(
+                Some("/path/to/anime/{show}/season 1"),
+                Some("Example/Show"),
+                anime_ep
+            ),
+            Some("/path/to/anime/Example Show/season 1".to_string())
         );
         assert_eq!(
-            resolve_series_destination(Some("/path/to/anime/show/season {season}"), anime_ep),
+            resolve_series_destination(
+                Some("/path/to/anime/show/season {season}"),
+                Some("Example Show"),
+                anime_ep
+            ),
             Some("/path/to/anime/show/season 1".to_string())
         );
 
         let anime_s2 = parse_episode("[SubsPlease] Example Show S2 - 12 (1080p) [12345678].mkv");
         assert_eq!(
-            resolve_series_destination(Some("/path/to/anime/show/season {season}"), anime_s2),
-            Some("/path/to/anime/show/season 2".to_string())
+            resolve_series_destination(
+                Some("/path/to/anime/{show}/season {season}"),
+                Some("Example Show"),
+                anime_s2
+            ),
+            Some("/path/to/anime/Example Show/season 2".to_string())
         );
     }
 }

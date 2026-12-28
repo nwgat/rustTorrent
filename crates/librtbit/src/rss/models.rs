@@ -93,7 +93,7 @@ pub struct RssSeries {
     #[serde(default)]
     pub category: Option<String>,
     /// Optional destination folder for downloaded torrents of this series.
-    /// Supports `{season}` and `{season_padded}` (or `{season:02}`) placeholders.
+    /// Supports `{show}`, `{season}`, and `{season_padded}` (or `{season:02}`) placeholders.
     #[serde(default)]
     pub destination_path: Option<String>,
     /// Whether this series is actively tracked

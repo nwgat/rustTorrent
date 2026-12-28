@@ -764,6 +764,7 @@ async fn catch_up_episode(
 
         let output_folder_root = rules::resolve_series_destination(
             series.destination_path.as_deref(),
+            Some(series.name.as_str()),
             Some(episode),
         );
         let opts = AddTorrentOptions {

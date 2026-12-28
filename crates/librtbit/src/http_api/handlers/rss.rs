@@ -316,6 +316,7 @@ pub struct RssSeriesBody {
     #[serde(default)]
     pub feed_names: Vec<String>,
     pub category: Option<String>,
+    pub destination_path: Option<String>,
     pub enabled: Option<bool>,
 }
 
@@ -361,6 +362,7 @@ pub async fn h_rss_series_add(
         release_group: normalize_opt(body.release_group),
         feed_names: body.feed_names,
         category: normalize_opt(body.category),
+        destination_path: normalize_opt(body.destination_path),
         enabled: body.enabled.unwrap_or(true),
         latest_season: None,
         latest_episode: None,
@@ -393,6 +395,7 @@ pub async fn h_rss_series_update(
         release_group: normalize_opt(body.release_group),
         feed_names: body.feed_names,
         category: normalize_opt(body.category),
+        destination_path: normalize_opt(body.destination_path),
         enabled: body.enabled.unwrap_or(true),
         latest_season: None,
         latest_episode: None,
@@ -537,9 +540,17 @@ pub async fn h_rss_series_catch_up(
             continue;
         }
         let category = series.category.clone().or_else(|| entry.item.category.clone());
+        let output_folder_root = rules::resolve_series_destination(
+            series.destination_path.as_deref(),
+            Some(rules::Episode {
+                season: entry.season,
+                episode: entry.episode,
+            }),
+        );
         let opts = AddTorrentOptions {
             overwrite: true,
             category: category.clone(),
+            output_folder_root,
             ..Default::default()
         };
         match state
@@ -970,5 +981,55 @@ mod tests {
         .map(IntoResponse::into_response)
         .unwrap_or_else(IntoResponse::into_response);
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn series_destination_path_round_trips_through_handlers() {
+        let (state, db, _dir) = rss_state().await;
+        h_rss_series_add(
+            State(state.clone()),
+            Json(RssSeriesBody {
+                name: "Severance".into(),
+                quality: Some("1080p".into()),
+                release_group: Some("FLUX".into()),
+                feed_names: vec!["tv".into()],
+                category: Some("tv".into()),
+                destination_path: Some("  /path/to/tv/show/season {season}/  ".into()),
+                enabled: Some(true),
+            }),
+        )
+        .await
+        .unwrap();
+        let id = db.lock().rss_series_list().unwrap()[0].id.clone();
+
+        let (status, listed) = json(
+            h_rss_series_list(State(state.clone()))
+                .await
+                .unwrap()
+                .into_response(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            listed[0]["destination_path"],
+            "/path/to/tv/show/season {season}/"
+        );
+
+        h_rss_series_update(
+            State(state.clone()),
+            Path(id),
+            Json(RssSeriesBody {
+                name: "Severance".into(),
+                quality: Some("1080p".into()),
+                release_group: Some("FLUX".into()),
+                feed_names: vec!["tv".into()],
+                category: Some("tv".into()),
+                destination_path: Some("   ".into()),
+                enabled: Some(true),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(db.lock().rss_series_list().unwrap()[0].destination_path, None);
     }
 }

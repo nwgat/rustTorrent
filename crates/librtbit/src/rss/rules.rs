@@ -396,6 +396,33 @@ fn find_crossed(lower: &str) -> Option<(usize, Episode)> {
 pub struct SeriesMatch {
     pub series_id: String,
     pub category: Option<String>,
+    pub destination_path: Option<String>,
+}
+
+/// Resolve a series destination path for a parsed episode.
+///
+/// Empty or whitespace-only paths return `None`. When an episode is present,
+/// `{season}` expands to the season number (e.g. `1`) and `{season_padded}` /
+/// `{season:02}` expand to a zero-padded two-digit season (e.g. `01`).
+pub fn resolve_series_destination(
+    destination_path: Option<&str>,
+    episode: Option<Episode>,
+) -> Option<String> {
+    let trimmed = destination_path?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let Some(ep) = episode else {
+        return Some(trimmed.to_string());
+    };
+    let season = ep.season.to_string();
+    let season_padded = format!("{:02}", ep.season);
+    Some(
+        trimmed
+            .replace("{season_padded}", &season_padded)
+            .replace("{season:02}", &season_padded)
+            .replace("{season}", &season),
+    )
 }
 
 /// Check whether `title` contains `quality` (case-insensitive) with
@@ -535,6 +562,7 @@ pub fn decide_series(
         return Some(SeriesMatch {
             series_id: series.id.clone(),
             category: series.category.clone(),
+            destination_path: series.destination_path.clone(),
         });
     }
     None
@@ -705,6 +733,7 @@ mod tests {
             release_group: group.map(str::to_string),
             feed_names: vec![],
             category: Some("tv".to_string()),
+            destination_path: None,
             enabled: true,
             latest_season: None,
             latest_episode: None,
@@ -843,6 +872,7 @@ mod tests {
             Some(SeriesMatch {
                 series_id: "s1".to_string(),
                 category: Some("tv".to_string()),
+                destination_path: None,
             })
         );
 
@@ -851,5 +881,45 @@ mod tests {
 
         let next = "Severance.S02E02.1080p.WEB-DL.H264-FLUX.mkv";
         assert!(decide_series(&tracked, "tv", next, &tracker).is_some());
+    }
+
+    #[test]
+    fn resolve_series_destination_supports_literal_and_season_placeholders() {
+        assert_eq!(resolve_series_destination(None, None), None);
+        assert_eq!(resolve_series_destination(Some("   "), None), None);
+
+        let tv_ep = parse_episode("Severance.S02E01.1080p.WEB-DL-FLUX.mkv");
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/tv/show/season 1/"), tv_ep),
+            Some("/path/to/tv/show/season 1/".to_string())
+        );
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/tv/show/season {season}/"), tv_ep),
+            Some("/path/to/tv/show/season 2/".to_string())
+        );
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/tv/show/S{season_padded}"), tv_ep),
+            Some("/path/to/tv/show/S02".to_string())
+        );
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/tv/show/S{season:02}"), tv_ep),
+            Some("/path/to/tv/show/S02".to_string())
+        );
+
+        let anime_ep = parse_episode("[SubsPlease] Example Show - 01 (1080p) [ABCDEF12].mkv");
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/anime/show/season 1"), anime_ep),
+            Some("/path/to/anime/show/season 1".to_string())
+        );
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/anime/show/season {season}"), anime_ep),
+            Some("/path/to/anime/show/season 1".to_string())
+        );
+
+        let anime_s2 = parse_episode("[SubsPlease] Example Show S2 - 12 (1080p) [12345678].mkv");
+        assert_eq!(
+            resolve_series_destination(Some("/path/to/anime/show/season {season}"), anime_s2),
+            Some("/path/to/anime/show/season 2".to_string())
+        );
     }
 }

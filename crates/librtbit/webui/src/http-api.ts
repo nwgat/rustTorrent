@@ -692,6 +692,7 @@ export const RssAPI = {
     release_group: string | null;
     feed_names: string[];
     category: string | null;
+    destination_path: string | null;
     enabled: boolean;
   }): Promise<void> => {
     return makeRequest("POST", "/rss/series", series, true);
@@ -705,6 +706,7 @@ export const RssAPI = {
       release_group: string | null;
       feed_names: string[];
       category: string | null;
+      destination_path: string | null;
       enabled: boolean;
     },
   ): Promise<void> => {

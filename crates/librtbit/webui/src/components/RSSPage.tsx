@@ -572,6 +572,7 @@ const SeriesModal: React.FC<{
   const [releaseGroup, setReleaseGroup] = useState("");
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
   const [category, setCategory] = useState("");
+  const [destinationPath, setDestinationPath] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [episodes, setEpisodes] = useState<RssRuleEpisode[] | null>(null);
   const [episodesError, setEpisodesError] = useState<string | null>(null);
@@ -603,6 +604,7 @@ const SeriesModal: React.FC<{
       setReleaseGroup(series.release_group ?? "");
       setSelectedFeeds(series.feed_names);
       setCategory(series.category ?? "");
+      setDestinationPath(series.destination_path ?? "");
       setEnabled(series.enabled);
     } else {
       setName("");
@@ -610,6 +612,7 @@ const SeriesModal: React.FC<{
       setReleaseGroup("");
       setSelectedFeeds([]);
       setCategory("");
+      setDestinationPath("");
       setEnabled(true);
     }
     setError(null);
@@ -643,6 +646,7 @@ const SeriesModal: React.FC<{
         release_group: releaseGroup.trim() || null,
         feed_names: selectedFeeds,
         category: category.trim() || null,
+        destination_path: destinationPath.trim() || null,
         enabled,
       };
       if (series) {
@@ -739,6 +743,20 @@ const SeriesModal: React.FC<{
               onChange={(e) => setCategory(e.target.value)}
               placeholder="Optional"
             />
+          </div>
+          <div>
+            <label className={labelCls}>Destination Path</label>
+            <input
+              className={inputCls}
+              value={destinationPath}
+              onChange={(e) => setDestinationPath(e.target.value)}
+              placeholder="e.g. /path/to/tv/show/season {season}/"
+            />
+            <p className="text-[11px] text-tertiary mt-1">
+              Optional. Leave empty for the default folder. Supports{" "}
+              <code>{"{season}"}</code> (e.g. 1) and{" "}
+              <code>{"{season_padded}"}</code> (e.g. 01).
+            </p>
           </div>
           <label className="flex items-center gap-1.5 text-sm">
             <input
@@ -901,7 +919,12 @@ const SeriesMatchesModal: React.FC<{
                 `Quality: ${seriesQualityLabel(series)}`,
                 `Group: ${seriesGroupLabel(series)}`,
                 seriesFeedsLabel(series),
-              ].join(" · ")}
+                series.destination_path
+                  ? `Dest: ${series.destination_path}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <button
@@ -2250,6 +2273,14 @@ export const RSSPage: React.FC = () => {
                       >
                         {entry.name}
                       </button>
+                      {entry.destination_path && (
+                        <div
+                          className="text-xs font-normal font-mono text-tertiary truncate max-w-xs"
+                          title={entry.destination_path}
+                        >
+                          {entry.destination_path}
+                        </div>
+                      )}
                     </td>
                     <td className={`${tdCls} text-secondary`}>
                       {seriesQualityLabel(entry)}
@@ -2293,6 +2324,7 @@ export const RSSPage: React.FC = () => {
                     seriesGroupLabel(entry),
                     seriesLatestLabel(entry),
                     seriesFeedsLabel(entry),
+                    entry.destination_path,
                   ]}
                   status={enabledBadge(entry.enabled)}
                   actions={seriesActions(entry)}

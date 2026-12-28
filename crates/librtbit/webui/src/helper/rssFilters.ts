@@ -53,7 +53,7 @@ export function matchesRssRuleSearch(
 export function matchesRssSeriesSearch(
   series: Pick<
     RssSeries,
-    "name" | "quality" | "release_group" | "feed_names" | "category"
+    "name" | "quality" | "release_group" | "feed_names" | "category" | "destination_path"
   >,
   query: string,
 ): boolean {
@@ -63,6 +63,7 @@ export function matchesRssSeriesSearch(
       series.quality,
       series.release_group,
       series.category,
+      series.destination_path,
       ...series.feed_names,
     ],
     normalizeRssSearchQuery(query),

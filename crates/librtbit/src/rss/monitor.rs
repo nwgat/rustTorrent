@@ -1,4 +1,10 @@
-use std::{collections::HashMap, future::Future, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
 use jiff::Timestamp;
 use parking_lot::Mutex;
@@ -6,7 +12,7 @@ use tokio::time::Instant;
 use tracing::{info, warn};
 
 use super::config::RssFeedConfig;
-use super::db::{HISTORY_LIMIT_DEFAULT, RssDatabase};
+use super::db::{HISTORY_LIMIT_DEFAULT, NewDownload, RssDatabase};
 use super::fetch;
 use super::models::RssItem;
 use super::rules::{self, RuleDecision};
@@ -21,6 +27,9 @@ pub struct RssMonitor {
     api: Api,
     rss_history_limit: Option<usize>,
     notify: Arc<tokio::sync::Notify>,
+    /// Stored items to look at again on the next poll, by feed: they were
+    /// passed over only because another download of the episode was running.
+    retry: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 impl RssMonitor {
@@ -30,6 +39,7 @@ impl RssMonitor {
             api,
             rss_history_limit,
             notify: Arc::new(tokio::sync::Notify::new()),
+            retry: Mutex::default(),
         }
     }
 
@@ -163,7 +173,15 @@ impl RssMonitor {
         fetch::check_feed_url(&feed.url).map_err(|e| anyhow::anyhow!("{e}"))?;
         let body = Self::read_feed_body(client, &feed.url).await?;
         let parsed = feed_rs::parser::parse(&body[..])?;
+        self.process_feed(feed, &parsed).await
+    }
 
+    /// Store the new entries of a fetched feed and download the wanted ones.
+    async fn process_feed(
+        &self,
+        feed: &RssFeedConfig,
+        parsed: &feed_rs::model::Feed,
+    ) -> anyhow::Result<()> {
         // Compile the feed filter if one is set. An oversized or invalid
         // pattern filters everything out rather than running unbounded.
         let filter = feed
@@ -193,6 +211,8 @@ impl RssMonitor {
         };
 
         let mut new_items = 0;
+        // Taken out, so an entry the feed no longer lists is forgotten.
+        let mut retry = self.retry.lock().remove(&feed.name).unwrap_or_default();
 
         for entry in &parsed.entries {
             let title = entry
@@ -247,7 +267,7 @@ impl RssMonitor {
                 let db = self.db.lock();
                 let _ = db.rss_item_upsert(&item);
                 new_items += 1;
-            } else {
+            } else if !retry.remove(&entry_id) {
                 continue; // Already processed
             }
 
@@ -311,7 +331,38 @@ impl RssMonitor {
                 continue;
             }
 
+            // Catch-up or a manual download may be fetching this item, or
+            // another release of the episode, right now. Claimed until the
+            // download is recorded below; a failure releases it.
             let parsed_episode = rules::parse_episode(&title);
+            let series = rules::series_key(&title);
+            let skips_seen = matched_series_id.is_some()
+                || matched_rule.as_ref().is_some_and(|(_, track)| *track);
+            let episode_claim = parsed_episode
+                .filter(|_| skips_seen && !series.is_empty())
+                .map(|episode| (series.as_str(), episode));
+            let claim = self.db.lock().claim_new_download(&entry_id, episode_claim);
+            let _claim = match claim {
+                Ok(NewDownload::Claimed(claim)) => claim,
+                Ok(NewDownload::AlreadyDone) => {
+                    info!(title = %title, "RSS item is already downloaded");
+                    continue;
+                }
+                Ok(NewDownload::InFlight) => {
+                    info!(title = %title, "RSS item is being downloaded; checking again on the next poll");
+                    self.retry
+                        .lock()
+                        .entry(feed.name.clone())
+                        .or_default()
+                        .insert(entry_id);
+                    continue;
+                }
+                Err(e) => {
+                    warn!(title = %title, error = %e, "Failed to check RSS download history");
+                    continue;
+                }
+            };
+
             let matched_series_name = matched_series_id
                 .as_deref()
                 .and_then(|sid| series_list.iter().find(|s| s.id == sid))
@@ -328,17 +379,22 @@ impl RssMonitor {
                 .add_torrent(url, category.as_deref(), output_folder_root.as_deref())
                 .await
             {
-                Ok(torrent_id) => {
+                Ok((torrent_id, newly_added)) => {
                     let db = self.db.lock();
-                    let _ = db.rss_item_mark_downloaded(&entry_id, category.as_deref());
+                    if let Err(e) = db.rss_item_mark_downloaded(&entry_id, category.as_deref()) {
+                        warn!(item = %entry_id, error = %e, "Failed to mark RSS item as downloaded");
+                    }
                     if let Some(episode) = parsed_episode {
-                        let series = rules::series_key(&title);
+                        let has_key = !series.is_empty();
                         let track = matched_rule.as_ref().is_none_or(|(_, track)| *track);
-                        if track {
-                            let _ = db.episode_record(&series, episode);
+                        if track
+                            && has_key
+                            && let Err(e) = db.episode_record(&series, episode)
+                        {
+                            warn!(series = %series, error = %e, "Failed to record RSS episode");
                         }
-                        if let Some((rule_id, _)) = &matched_rule {
-                            let _ = db.rule_episode_record(
+                        if let Some((rule_id, _)) = &matched_rule
+                            && let Err(e) = db.rule_episode_record(
                                 rule_id,
                                 &super::models::RssRuleEpisode {
                                     show: series.clone(),
@@ -348,49 +404,59 @@ impl RssMonitor {
                                     matched_at: Timestamp::now(),
                                     torrent_id,
                                 },
-                            );
+                            )
+                        {
+                            warn!(rule_id = %rule_id, error = %e, "Failed to record rule episode history");
                         }
-                        if let Some(series_id) = &matched_series_id {
-                            let _ = db.series_episode_record(
+                        if let Some(series_id) = &matched_series_id
+                            && let Err(e) = db.series_episode_record(
                                 series_id,
                                 &super::models::RssRuleEpisode {
-                                    show: series,
+                                    show: series.clone(),
                                     season: episode.season,
                                     episode: episode.episode,
                                     title: title.clone(),
                                     matched_at: Timestamp::now(),
                                     torrent_id,
                                 },
-                            );
+                            )
+                        {
+                            warn!(series_id = %series_id, error = %e, "Failed to record series episode history");
                         }
                     }
-                    let targets = db.notification_list().unwrap_or_default();
+                    let targets = if newly_added {
+                        db.notification_list().unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
                     drop(db);
-                    if !targets.is_empty() {
+                    if newly_added && !targets.is_empty() {
                         let matched_series = matched_series_id
                             .as_deref()
                             .and_then(|sid| series_list.iter().find(|s| s.id == sid));
                         let show_name = matched_series
                             .map(|s| s.name.clone())
-                            .unwrap_or_else(|| rules::series_key(&title));
+                            .unwrap_or_else(|| series.clone());
                         let quality = matched_series.and_then(|s| s.quality.clone());
                         let release_group = matched_series
                             .and_then(|s| s.release_group.clone())
                             .or_else(|| rules::extract_release_group(&title));
                         let payload = super::notify::EpisodeNotification::for_episode(
-                            show_name,
-                            parsed_episode.map(|ep| ep.season),
-                            parsed_episode.map(|ep| ep.episode),
-                            title.clone(),
-                            feed.name.clone(),
-                            quality,
-                            release_group,
-                            category.clone(),
-                            torrent_id,
+                            super::notify::EpisodeNotificationEvent {
+                                show: show_name,
+                                season: parsed_episode.map(|ep| ep.season),
+                                episode: parsed_episode.map(|ep| ep.episode),
+                                title: title.clone(),
+                                feed: feed.name.clone(),
+                                quality,
+                                release_group,
+                                category: category.clone(),
+                                torrent_id,
+                            },
                         );
                         super::notify::dispatch_notifications(targets, payload);
                     }
-                    info!(title = %title, "RSS torrent added successfully");
+                    info!(title = %title, newly_added, "RSS torrent processed");
                 }
                 Err(e) => {
                     warn!(title = %title, error = %e, "Failed to add RSS torrent");
@@ -409,7 +475,8 @@ impl RssMonitor {
     /// Looks for .torrent files, magnet links, or application/x-bittorrent media types.
     fn extract_torrent_url(entry: &feed_rs::model::Entry) -> Option<String> {
         let is_magnet = |s: &str| {
-            s.len() >= 7 && s[..7].eq_ignore_ascii_case("magnet:")
+            s.get(..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
         };
 
         // Check for magnet links first (trim whitespace/newlines inside RSS <link>).
@@ -421,49 +488,39 @@ impl RssMonitor {
             .map(str::to_string)
             .or_else(|| {
                 // Check for .torrent file links
-                entry
-                    .links
-                    .iter()
-                    .find_map(|l| {
-                        let href = l.href.trim();
-                        if href.is_empty() {
-                            return None;
-                        }
-                        let is_torrent = href.ends_with(".torrent")
-                            || l.media_type
-                                .as_deref()
-                                .is_some_and(|mt| mt == "application/x-bittorrent");
-                        is_torrent.then(|| href.to_string())
-                    })
+                entry.links.iter().find_map(|l| {
+                    let href = l.href.trim();
+                    if href.is_empty() {
+                        return None;
+                    }
+                    let is_torrent = href.ends_with(".torrent")
+                        || l.media_type
+                            .as_deref()
+                            .is_some_and(|mt| mt == "application/x-bittorrent");
+                    is_torrent.then(|| href.to_string())
+                })
             })
             .or_else(|| {
                 // Check media content for torrent URLs
-                entry
-                    .media
-                    .iter()
-                    .flat_map(|m| &m.content)
-                    .find_map(|c| {
-                        let s = c.url.as_ref()?.as_str().trim();
-                        (!s.is_empty() && (s.ends_with(".torrent") || is_magnet(s)))
-                            .then(|| s.to_string())
-                    })
+                entry.media.iter().flat_map(|m| &m.content).find_map(|c| {
+                    let s = c.url.as_ref()?.as_str().trim();
+                    (!s.is_empty() && (s.ends_with(".torrent") || is_magnet(s)))
+                        .then(|| s.to_string())
+                })
             })
             .or_else(|| {
                 // Check enclosure-style links (RSS 2.0 enclosures often appear as links)
-                entry
-                    .links
-                    .iter()
-                    .find_map(|l| {
-                        let href = l.href.trim();
-                        if href.is_empty() {
-                            return None;
-                        }
-                        let matches_type = l
-                            .media_type
-                            .as_deref()
-                            .is_some_and(|mt| mt.contains("torrent") || mt.contains("magnet"));
-                        matches_type.then(|| href.to_string())
-                    })
+                entry.links.iter().find_map(|l| {
+                    let href = l.href.trim();
+                    if href.is_empty() {
+                        return None;
+                    }
+                    let matches_type = l
+                        .media_type
+                        .as_deref()
+                        .is_some_and(|mt| mt.contains("torrent") || mt.contains("magnet"));
+                    matches_type.then(|| href.to_string())
+                })
             })
             .or_else(|| {
                 // Fall back to first non-empty link
@@ -481,13 +538,13 @@ impl RssMonitor {
     }
 
     /// Add a torrent to the session from a URL (magnet or .torrent URL).
-    /// Add the torrent; returns its id when the session reports one.
+    /// Add the torrent; returns its id when the session reports one and whether it was newly added.
     async fn add_torrent(
         &self,
         url: &str,
         category: Option<&str>,
         output_folder_root: Option<&str>,
-    ) -> anyhow::Result<Option<usize>> {
+    ) -> anyhow::Result<(Option<usize>, bool)> {
         use std::borrow::Cow;
 
         let url = url.trim();
@@ -512,9 +569,9 @@ impl RssMonitor {
             .map_err(|e| anyhow::anyhow!("Failed to add torrent: {e:#}"))?;
 
         Ok(match response {
-            crate::session::AddTorrentResponse::Added(id, _)
-            | crate::session::AddTorrentResponse::AlreadyManaged(id, _) => Some(id),
-            crate::session::AddTorrentResponse::ListOnly(_) => None,
+            crate::session::AddTorrentResponse::Added(id, _) => (Some(id), true),
+            crate::session::AddTorrentResponse::AlreadyManaged(id, _) => (Some(id), false),
+            crate::session::AddTorrentResponse::ListOnly(_) => (None, false),
         })
     }
 }
@@ -549,7 +606,10 @@ fn magnet_from_info_hash(raw: &str) -> Option<String> {
 /// Extract exact byte length (`xl=`) from a magnet URI, if present.
 fn extract_magnet_size(url: &str) -> Option<u64> {
     let trimmed = url.trim();
-    if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("magnet:") {
+    if !trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
+    {
         return None;
     }
     let query = trimmed.split_once('?')?.1;
@@ -618,6 +678,100 @@ mod tests {
         db.lock().set_history_limit(2).unwrap();
         monitor.prune_items();
         assert_eq!(db.lock().rss_item_count().unwrap(), 2);
+    }
+
+    #[cfg(feature = "http-api")]
+    #[tokio::test]
+    async fn an_episode_being_downloaded_elsewhere_is_not_added_twice() {
+        use crate::http_api::handlers::remote_add_guard_tests::{TorrentServer, session_in};
+
+        let dir = tempfile::tempdir().unwrap();
+        let session = session_in(dir.path()).await;
+        let server = TorrentServer::start(dir.path()).await;
+        let api = Api::new(
+            session.clone(),
+            None,
+            #[cfg(feature = "tracing-subscriber-utils")]
+            None,
+        );
+        let db = Arc::new(Mutex::new(
+            RssDatabase::open(&dir.path().join("rss.db")).unwrap(),
+        ));
+        db.lock()
+            .rss_series_insert(&crate::rss::models::RssSeries {
+                id: "s1".into(),
+                name: "Example Show".into(),
+                quality: None,
+                release_group: None,
+                feed_names: vec![],
+                category: None,
+                enabled: true,
+                latest_season: None,
+                latest_episode: None,
+                episode_count: 0,
+            })
+            .unwrap();
+        let monitor = RssMonitor::new(db.clone(), api, None);
+        let feed_config = RssFeedConfig {
+            name: "feed".into(),
+            url: "https://example.invalid/a.xml".into(),
+            poll_interval_secs: 3600,
+            category: None,
+            filter_regex: None,
+            enabled: true,
+            auto_download: false,
+        };
+        let feed = |id: &str| {
+            let xml = format!(
+                r#"<rss version="2.0"><channel><title>t</title><item>
+                   <title>Example Show S01E01 1080p {id}</title>
+                   <link>{}</link><guid isPermaLink="false">{id}</guid>
+                   </item></channel></rss>"#,
+                server.url
+            );
+            feed_rs::parser::parse(xml.as_bytes()).unwrap()
+        };
+        let episode = rules::Episode {
+            season: 1,
+            episode: 1,
+        };
+
+        // As catch-up holds it while its own release downloads.
+        let claim = db
+            .lock()
+            .claim_download("other", Some(("example show", episode)));
+        assert!(claim.is_some());
+        server.release();
+        monitor
+            .process_feed(&feed_config, &feed("one"))
+            .await
+            .unwrap();
+        assert_eq!(server.hits(), 0);
+        assert!(!db.lock().rss_item_get("one").unwrap().unwrap().downloaded);
+
+        // Still in flight on the next poll: it stays eligible.
+        monitor
+            .process_feed(&feed_config, &feed("one"))
+            .await
+            .unwrap();
+        assert_eq!(server.hits(), 0);
+
+        // The other download failed, so the next poll takes the stored item.
+        drop(claim);
+        monitor
+            .process_feed(&feed_config, &feed("one"))
+            .await
+            .unwrap();
+        assert_eq!(server.hits(), 1);
+        assert!(db.lock().rss_item_get("one").unwrap().unwrap().downloaded);
+        assert_eq!(session.with_torrents(|t| t.count()), 1);
+
+        // Recorded now, so another release is not.
+        monitor
+            .process_feed(&feed_config, &feed("two"))
+            .await
+            .unwrap();
+        assert_eq!(server.hits(), 1);
     }
 
     #[cfg(feature = "http-api")]
@@ -786,31 +940,44 @@ mod tests {
         handle.abort();
     }
 
+    fn link(href: &str) -> feed_rs::model::Link {
+        feed_rs::model::Link {
+            href: href.to_string(),
+            target: None,
+            rel: None,
+            media_type: None,
+            href_lang: None,
+            title: None,
+            length: None,
+        }
+    }
+
+    fn entry(id: &str, href: Option<&str>) -> feed_rs::model::Entry {
+        feed_rs::model::Entry {
+            id: id.to_string(),
+            links: href.map(link).into_iter().collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn extract_torrent_url_trims_magnet_and_handles_guid_fallback() {
-        let mut entry = feed_rs::model::Entry::default();
-        entry.links.push(feed_rs::model::Link {
-            href: "\n  magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&xl=123456\n".to_string(),
-            ..Default::default()
-        });
+        let padded = entry(
+            "",
+            Some("\n  magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&xl=123456\n"),
+        );
         assert_eq!(
-            RssMonitor::extract_torrent_url(&entry).as_deref(),
+            RssMonitor::extract_torrent_url(&padded).as_deref(),
             Some("magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&xl=123456")
         );
 
-        let mut empty_link = feed_rs::model::Entry::default();
-        empty_link.id = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".to_string();
-        empty_link.links.push(feed_rs::model::Link {
-            href: "  \n  ".to_string(),
-            ..Default::default()
-        });
+        let empty_link = entry("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", Some("  \n  "));
         assert_eq!(
             RssMonitor::extract_torrent_url(&empty_link).as_deref(),
             Some("magnet:?xt=urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
         );
 
-        let mut non_hash = feed_rs::model::Entry::default();
-        non_hash.id = "https://example.com/item/1".to_string();
+        let non_hash = entry("https://example.com/item/1", None);
         assert_eq!(RssMonitor::extract_torrent_url(&non_hash), None);
     }
 
@@ -826,6 +993,19 @@ mod tests {
             extract_magnet_size("magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
             None
         );
-        assert_eq!(extract_magnet_size("https://example.com/file.torrent?xl=42"), None);
+        assert_eq!(
+            extract_magnet_size("https://example.com/file.torrent?xl=42"),
+            None
+        );
+    }
+
+    #[test]
+    fn non_ascii_links_do_not_panic() {
+        let link = "abcdef\u{00e9}gh";
+        assert_eq!(
+            RssMonitor::extract_torrent_url(&entry("", Some(link))).as_deref(),
+            Some(link)
+        );
+        assert_eq!(extract_magnet_size(link), None);
     }
 }

@@ -42,7 +42,9 @@ Playwright browser suite, and the deterministic mock tracker used by the tests.
 - User-facing documentation lives in `README.md`. Keep it accurate for the
   current release; release-specific detail belongs in `CHANGELOG.md` and the
   `docs/releases/<tag>.md` files.
-- Add a `CHANGELOG.md` entry under **Unreleased** for any user-visible change.
+- For any user-visible change, add a changelog fragment under
+  [`changes/`](changes/README.md). Do not edit `CHANGELOG.md` in a feature
+  pull request; the release pull request assembles the fragments.
 - Architecture and design notes live under `docs/`.
 
 ## Code conventions
@@ -78,6 +80,25 @@ or a fix.
   builds the release artefacts without publishing, signing or creating a
   release, on PRs that touch release tooling and on manual dispatch. A release
   tag should not be the first time the packaging path runs.
+
+<!-- BEGIN managed section: triage (synced from the standard templates; local edits are overwritten) -->
+## How reports are triaged
+
+New issues and pull requests, and new comments on them, are first read by an
+automated assistant. It applies labels, works out whether a report is a bug or
+a feature request, and may ask for missing details or review submitted code. A
+maintainer reviews its work, and decides on every feature request and every
+larger change.
+
+- If you send code, the pull request stays yours: the assistant and the
+  maintainers give feedback, and you drive it to completion. Behaviour changes
+  need tests, including a GUI test where the change is visible in the UI.
+- To reach a person, say so in the issue or pull request. It is then labelled
+  `needs-maintainer` and passed to a maintainer.
+- Security reports do not go through the assistant or the public tracker:
+  follow [SECURITY.md](SECURITY.md).
+- Conduct concerns: see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+<!-- END managed section: triage -->
 
 ## Reporting security issues
 

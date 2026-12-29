@@ -66,12 +66,17 @@ changed by promotion, because the image is copied, not rebuilt.
 
 1. Set the crate version in `crates/rtbit/Cargo.toml` and any user-visible
    version metadata.
-2. Run the checks in `docs/TESTING.md` and the `Makefile`.
-3. Merge the release change to `main` through a reviewed pull request.
-4. Push an annotated pre-release tag (`vX.Y.Z-rc.N`) on that `main` commit.
-5. Monitor `container.yml` and `release.yml` on the tag.
-6. Soak, then run **Promote pre-release to stable** with the tag.
-7. Verify the GitHub release assets, checksums and signatures, and the
+2. In [CHANGELOG.md](CHANGELOG.md), add a `## [X.Y.Z] - YYYY-MM-DD` heading
+   below `[Unreleased]` and move the pending entries under it. Pull requests
+   add their entries as fragments in [`changes/`](changes/README.md): group
+   them by their bold category under that heading, then `git rm` the consumed
+   fragments (keep `changes/README.md`). Keep the `[Unreleased]` heading.
+3. Run the checks in `docs/TESTING.md` and the `Makefile`.
+4. Merge the release change to `main` through a reviewed pull request.
+5. Push an annotated pre-release tag (`vX.Y.Z-rc.N`) on that `main` commit.
+6. Monitor `container.yml` and `release.yml` on the tag.
+7. Soak, then run **Promote pre-release to stable** with the tag.
+8. Verify the GitHub release assets, checksums and signatures, and the
    multi-architecture GHCR image:
 
    ```text
@@ -82,6 +87,16 @@ changed by promotion, because the image is copied, not rebuilt.
 Release notes: a tag with a checked-in `docs/releases/<tag>.md` uses that file
 verbatim. A tag without one, such as a promoted stable tag, gets
 GitHub-generated notes.
+
+Check in a notes file for every tag you push, in the release pull request.
+Each entry in it, and in the `CHANGELOG.md` section it is built from, links the
+pull request and the commits that made the change, as full URLs:
+
+```md
+- Per-torrent speeds and ETA no longer jump between refreshes
+  ([#413](https://github.com/TheDancingDeveloper-org/rustTorrent/pull/413),
+  [`abc1234`](https://github.com/TheDancingDeveloper-org/rustTorrent/commit/<full sha>)).
+```
 
 ## Rollback
 

@@ -263,7 +263,7 @@ export const AuthAPI = {
 
   listApiKeys: async (): Promise<ApiKeyInfo[]> => {
     const url = apiUrl + "/auth/api_keys";
-    const response = await session.authedFetch(url);
+    const response = await session.authedFetch(url, { method: "GET" });
     if (!response.ok) {
       const text = await response.text();
       throw new Error(text || "Failed to load API keys");

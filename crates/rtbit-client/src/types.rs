@@ -1370,6 +1370,8 @@ pub struct RssItem {
     #[serde(default)]
     pub feed_name: String,
     #[serde(default)]
+    pub feed_names: Vec<String>,
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub url: Option<String>,

@@ -2,7 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { sortRssItems } from "./rssItemsSort.ts";
+import {
+  formatRssItemFeeds,
+  getRssItemFeedNames,
+  sortRssItems,
+} from "./rssItemsSort.ts";
 
 const makeItem = (overrides = {}) => ({
   id: "1",
@@ -123,4 +127,21 @@ test("does not mutate the input array", () => {
     frozen.map((i) => i.id),
     ["1", "2"],
   );
+});
+
+test("getRssItemFeedNames and formatRssItemFeeds handle single and combined feeds", () => {
+  const single = makeItem({ feed_name: "SubsPlease" });
+  assert.deepEqual(getRssItemFeedNames(single), ["SubsPlease"]);
+  assert.equal(formatRssItemFeeds(single), "SubsPlease");
+
+  const combined = makeItem({
+    feed_name: "Feed A, Feed B",
+    feed_names: ["Feed A", "Feed B"],
+  });
+  assert.deepEqual(getRssItemFeedNames(combined), ["Feed A", "Feed B"]);
+  assert.equal(formatRssItemFeeds(combined), "Feed A, Feed B");
+
+  const empty = makeItem({ feed_name: "", feed_names: [] });
+  assert.deepEqual(getRssItemFeedNames(empty), []);
+  assert.equal(formatRssItemFeeds(empty), "");
 });

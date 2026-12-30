@@ -27,6 +27,15 @@ test("matchesRssItemSearch matches title and feed name case-insensitively", () =
   assert.equal(matchesRssItemSearch(item, "24.04"), true);
   assert.equal(matchesRssItemSearch(item, "linux isos"), true);
   assert.equal(matchesRssItemSearch(item, "debian"), false);
+
+  const combined = {
+    title: "Ubuntu 24.04 LTS Desktop",
+    feed_name: "Feed A, Feed B",
+    feed_names: ["Feed A", "Feed B"],
+  };
+  assert.equal(matchesRssItemSearch(combined, "feed a"), true);
+  assert.equal(matchesRssItemSearch(combined, "feed b"), true);
+  assert.equal(matchesRssItemSearch(combined, "feed c"), false);
 });
 
 test("matchesRssFeedSearch matches name, url, and category", () => {

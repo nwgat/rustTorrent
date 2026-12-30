@@ -58,6 +58,8 @@ import { Spinner } from "./Spinner";
 import { SortIcon } from "./SortIcon";
 import { formatBytes } from "../helper/formatBytes";
 import {
+  formatRssItemFeeds,
+  getRssItemFeedNames,
   RSS_ITEM_SORT_COLUMNS,
   RSS_ITEM_SORT_LABELS,
   RssItemSortColumn,
@@ -2610,8 +2612,26 @@ export const RSSPage: React.FC = () => {
                     </td>
                     <td
                       className={`${tdCls} hidden lg:table-cell text-secondary`}
+                      title={formatRssItemFeeds(item)}
                     >
-                      {item.feed_name}
+                      {(() => {
+                        const itemFeeds = getRssItemFeedNames(item);
+                        if (itemFeeds.length <= 1) {
+                          return itemFeeds[0] ?? "";
+                        }
+                        return (
+                          <div className="flex flex-wrap gap-1">
+                            {itemFeeds.map((name) => (
+                              <span
+                                key={name}
+                                className="text-xs px-1.5 py-0.5 rounded bg-surface-sunken text-secondary"
+                              >
+                                {name}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td
                       className={`${tdCls} hidden lg:table-cell text-secondary`}
@@ -2642,7 +2662,7 @@ export const RSSPage: React.FC = () => {
                   key={item.id}
                   title={item.title}
                   meta={[
-                    item.feed_name,
+                    formatRssItemFeeds(item),
                     formatDate(item.published_at),
                     itemSize(item),
                   ]}

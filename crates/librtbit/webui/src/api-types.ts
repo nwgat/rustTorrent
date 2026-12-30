@@ -478,6 +478,8 @@ export interface RssFeedConfig {
 export interface RssItem {
   id: string;
   feed_name: string;
+  /** All feed names this item appeared in when combined across feeds. */
+  feed_names?: string[];
   title: string;
   url?: string | null;
   published_at?: string | null;

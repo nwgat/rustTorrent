@@ -255,6 +255,7 @@ async fn rss_item_download_refuses_file_url() {
             downloaded_at: None,
             category: None,
             size_bytes: 0,
+            feed_names: Vec::new(),
         })
         .unwrap();
     let response = h_rss_item_download(State(f.state.clone()), Path("item-1".into()))

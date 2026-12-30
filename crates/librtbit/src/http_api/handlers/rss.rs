@@ -1224,6 +1224,7 @@ mod tests {
                 downloaded_at: None,
                 category: None,
                 size_bytes: 0,
+                feed_names: Vec::new(),
             })
             .unwrap();
     }

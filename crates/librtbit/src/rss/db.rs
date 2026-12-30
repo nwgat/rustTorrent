@@ -536,6 +536,7 @@ impl RssDatabase {
             downloaded_at: row.get::<_, Option<String>>(7)?.map(|s| parse_datetime(&s)),
             category: row.get(8)?,
             size_bytes: row.get::<_, i64>(9)? as u64,
+            feed_names: Vec::new(),
         })
     }
 
@@ -1237,6 +1238,7 @@ mod tests {
         db.rss_item_upsert(&RssItem {
             id: "item-a".into(),
             feed_name: "feed-a".into(),
+            feed_names: Vec::new(),
             title: "Item A".into(),
             url: None,
             published_at: None,
@@ -1250,6 +1252,7 @@ mod tests {
         db.rss_item_upsert(&RssItem {
             id: "item-b".into(),
             feed_name: "feed-b".into(),
+            feed_names: Vec::new(),
             title: "Item B".into(),
             url: None,
             published_at: None,

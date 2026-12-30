@@ -6,8 +6,11 @@ use serde::{Deserialize, Serialize};
 pub struct RssItem {
     /// Feed entry ID (from the RSS feed)
     pub id: String,
-    /// Name of the feed this came from
+    /// Name of the feed this came from (comma-separated when combined across feeds)
     pub feed_name: String,
+    /// All feed names this item appeared in when combined across feeds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feed_names: Vec<String>,
     /// Title of the entry
     pub title: String,
     /// Torrent download URL (torrent file or magnet link)
@@ -208,7 +211,9 @@ pub fn combine_duplicate_items(items: Vec<RssItem>) -> Vec<RssItem> {
         {
             group.feeds.insert(item.feed_name);
             let existing = &mut result[group.item_index];
-            existing.feed_name = group.feeds.iter().cloned().collect::<Vec<_>>().join(", ");
+            let feeds: Vec<String> = group.feeds.iter().cloned().collect();
+            existing.feed_name = feeds.join(", ");
+            existing.feed_names = feeds;
             if item.downloaded {
                 existing.downloaded = true;
                 if existing.downloaded_at.is_none() {
@@ -247,6 +252,7 @@ mod tests {
         RssItem {
             id: id.into(),
             feed_name: feed.into(),
+            feed_names: Vec::new(),
             title: format!("Item {id}"),
             url: url.map(str::to_owned),
             published_at: None,
@@ -326,12 +332,18 @@ mod tests {
         assert_eq!(combined.len(), 3);
         assert_eq!(combined[0].id, "a");
         assert_eq!(combined[0].feed_name, "Feed A, Feed B");
+        assert_eq!(
+            combined[0].feed_names,
+            vec!["Feed A".to_owned(), "Feed B".to_owned()]
+        );
         assert!(combined[0].downloaded);
         assert_eq!(combined[0].downloaded_at, Some(Timestamp::UNIX_EPOCH));
         assert_eq!(combined[0].size_bytes, 1234);
         assert_eq!(combined[0].category.as_deref(), Some("Movies"));
         assert_eq!(combined[1].id, "c");
+        assert!(combined[1].feed_names.is_empty());
         assert_eq!(combined[2].id, "d");
+        assert!(combined[2].feed_names.is_empty());
     }
 
     #[test]

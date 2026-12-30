@@ -25,6 +25,21 @@ function parseTimestamp(value?: string | null): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+export function getRssItemFeedNames(
+  item: Pick<RssItem, "feed_name" | "feed_names">,
+): string[] {
+  if (item.feed_names && item.feed_names.length > 0) {
+    return item.feed_names;
+  }
+  return item.feed_name ? [item.feed_name] : [];
+}
+
+export function formatRssItemFeeds(
+  item: Pick<RssItem, "feed_name" | "feed_names">,
+): string {
+  return getRssItemFeedNames(item).join(", ");
+}
+
 export function getRssItemSortValue(
   item: RssItem,
   column: RssItemSortColumn,

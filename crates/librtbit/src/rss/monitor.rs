@@ -255,6 +255,7 @@ impl RssMonitor {
                 downloaded_at: None,
                 category: feed.category.clone(),
                 size_bytes,
+                feed_names: Vec::new(),
             };
 
             // Check if already in DB (dedup)
@@ -668,6 +669,7 @@ mod tests {
                     downloaded_at: None,
                     category: None,
                     size_bytes: 0,
+                    feed_names: Vec::new(),
                 })
                 .unwrap();
         }

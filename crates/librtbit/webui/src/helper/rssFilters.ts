@@ -140,10 +140,13 @@ function matchesAnyField(
 }
 
 export function matchesRssItemSearch(
-  item: Pick<RssItem, "title" | "feed_name">,
+  item: Pick<RssItem, "title" | "feed_name" | "feed_names">,
   query: string,
 ): boolean {
-  return matchesAnyField([item.title, item.feed_name], query);
+  return matchesAnyField(
+    [item.title, item.feed_name, ...(item.feed_names ?? [])],
+    query,
+  );
 }
 
 export function matchesRssFeedSearch(

@@ -801,7 +801,6 @@ const SeriesModal: React.FC<{
               className={inputCls}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Severance"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">

@@ -1172,9 +1172,6 @@ const ImportSeriesModal: React.FC<{
                 setYamlText(e.target.value);
                 if (fileName) setFileName(null);
               }}
-              placeholder={
-                "series:\n  - Severance\n  - Andor:\n      quality: 1080p\n      from_group: FLUX"
-              }
               className={`${inputCls} font-mono text-xs resize-y`}
             />
             <p className="text-[11px] text-tertiary mt-1">

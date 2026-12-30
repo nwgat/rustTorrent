@@ -17,11 +17,13 @@ COPY . /src/
 WORKDIR /src/
 
 ENV OPENSSL_STATIC=1
+ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=lld"
 
 ARG TARGETARCH
 RUN --mount=type=cache,target=/usr/local/cargo/git/db \
     --mount=type=cache,target=/usr/local/cargo/registry/cache \
     --mount=type=cache,target=/usr/local/cargo/registry/index \
+    --mount=type=cache,target=/root/.npm \
     --mount=type=cache,id=rtbit-target-${TARGETARCH},target=/src/target,sharing=locked \
     cargo auditable build --profile release-github && \
     cp target/release-github/rtbit /bin/rtbit

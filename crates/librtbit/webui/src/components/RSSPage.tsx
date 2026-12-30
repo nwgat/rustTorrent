@@ -6,11 +6,19 @@ import {
   BsDownload,
   BsCheckCircleFill,
   BsBell,
+  BsFolder2Open,
 } from "react-icons/bs";
 import { GoSearch, GoX } from "react-icons/go";
 import debounce from "lodash.debounce";
 import { RssAPI } from "../http-api";
 import { formatDuration } from "../helper/formatDuration.js";
+import { DirectoryBrowser } from "./forms/DirectoryBrowser";
+import {
+  browseBasePath,
+  collectSeriesSuggestions,
+  loadSeriesDefaults,
+  saveSeriesDefaults,
+} from "../helper/rssSeriesPrefs";
 import { useRssStore } from "../stores/rssStore";
 import { useErrorStore } from "../stores/errorStore";
 import {
@@ -565,19 +573,49 @@ const SeriesModal: React.FC<{
   onClose: () => void;
   series?: RssSeries | null;
   feedNames: string[];
+  existingSeries: RssSeries[];
   onSaved: () => void;
-}> = ({ isOpen, onClose, series, feedNames, onSaved }) => {
+}> = ({ isOpen, onClose, series, feedNames, existingSeries, onSaved }) => {
   const [name, setName] = useState("");
   const [quality, setQuality] = useState("");
   const [releaseGroup, setReleaseGroup] = useState("");
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [destinationPath, setDestinationPath] = useState("");
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [episodes, setEpisodes] = useState<RssRuleEpisode[] | null>(null);
   const [episodesError, setEpisodesError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const remembered = useMemo(
+    () => (isOpen ? loadSeriesDefaults() : { quality: "", releaseGroup: "", destinationPath: "" }),
+    [isOpen],
+  );
+  const qualitySuggestions = useMemo(
+    () =>
+      collectSeriesSuggestions(
+        [remembered.quality, ...existingSeries.map((s) => s.quality)],
+        QUALITY_PRESETS,
+      ),
+    [existingSeries, remembered.quality],
+  );
+  const groupSuggestions = useMemo(
+    () =>
+      collectSeriesSuggestions([
+        remembered.releaseGroup,
+        ...existingSeries.map((s) => s.release_group),
+      ]),
+    [existingSeries, remembered.releaseGroup],
+  );
+  const destinationSuggestions = useMemo(
+    () =>
+      collectSeriesSuggestions([
+        remembered.destinationPath,
+        ...existingSeries.map((s) => s.destination_path),
+      ]),
+    [existingSeries, remembered.destinationPath],
+  );
 
   useEffect(() => {
     setEpisodes(null);
@@ -607,14 +645,16 @@ const SeriesModal: React.FC<{
       setDestinationPath(series.destination_path ?? "");
       setEnabled(series.enabled);
     } else {
+      const defaults = loadSeriesDefaults();
       setName("");
-      setQuality("");
-      setReleaseGroup("");
+      setQuality(defaults.quality);
+      setReleaseGroup(defaults.releaseGroup);
       setSelectedFeeds([]);
       setCategory("");
-      setDestinationPath("");
+      setDestinationPath(defaults.destinationPath);
       setEnabled(true);
     }
+    setBrowserOpen(false);
     setError(null);
   }, [series, isOpen]);
 
@@ -640,13 +680,16 @@ const SeriesModal: React.FC<{
     setSaving(true);
     setError(null);
     try {
+      const trimmedQuality = quality.trim();
+      const trimmedGroup = releaseGroup.trim();
+      const trimmedDest = destinationPath.trim();
       const body = {
         name: name.trim(),
-        quality: quality.trim() || null,
-        release_group: releaseGroup.trim() || null,
+        quality: trimmedQuality || null,
+        release_group: trimmedGroup || null,
         feed_names: selectedFeeds,
         category: category.trim() || null,
-        destination_path: destinationPath.trim() || null,
+        destination_path: trimmedDest || null,
         enabled,
       };
       if (series) {
@@ -654,6 +697,11 @@ const SeriesModal: React.FC<{
       } else {
         await RssAPI.addSeries(body);
       }
+      saveSeriesDefaults({
+        quality: trimmedQuality,
+        releaseGroup: trimmedGroup,
+        destinationPath: trimmedDest,
+      });
       onSaved();
       onClose();
     } catch (e: any) {
@@ -697,7 +745,7 @@ const SeriesModal: React.FC<{
                 placeholder="Any (e.g. 1080p)"
               />
               <datalist id="rss-quality-presets">
-                {QUALITY_PRESETS.map((preset) => (
+                {qualitySuggestions.map((preset) => (
                   <option key={preset} value={preset} />
                 ))}
               </datalist>
@@ -706,10 +754,16 @@ const SeriesModal: React.FC<{
               <label className={labelCls}>Release Group</label>
               <input
                 className={inputCls}
+                list="rss-group-presets"
                 value={releaseGroup}
                 onChange={(e) => setReleaseGroup(e.target.value)}
                 placeholder="Any (e.g. FLUX)"
               />
+              <datalist id="rss-group-presets">
+                {groupSuggestions.map((preset) => (
+                  <option key={preset} value={preset} />
+                ))}
+              </datalist>
             </div>
           </div>
           <div>
@@ -746,11 +800,34 @@ const SeriesModal: React.FC<{
           </div>
           <div>
             <label className={labelCls}>Destination Path</label>
-            <input
-              className={inputCls}
-              value={destinationPath}
-              onChange={(e) => setDestinationPath(e.target.value)}
-              placeholder="e.g. /path/to/tv/{show}/season {season}/"
+            <div className="flex gap-2">
+              <input
+                className={`${inputCls} flex-1 font-mono text-sm`}
+                list="rss-destination-presets"
+                value={destinationPath}
+                onChange={(e) => setDestinationPath(e.target.value)}
+                placeholder="e.g. /path/to/tv/{show}/season {season}/"
+              />
+              <button
+                type="button"
+                className="flex items-center gap-1 px-3 py-1.5 border border-divider rounded hover:bg-surface-raised text-secondary hover:text-text transition-colors cursor-pointer focus-ring"
+                onClick={() => setBrowserOpen((open) => !open)}
+                title="Browse directories"
+                aria-label="Browse directories"
+              >
+                <BsFolder2Open className="w-4 h-4" />
+              </button>
+            </div>
+            <datalist id="rss-destination-presets">
+              {destinationSuggestions.map((preset) => (
+                <option key={preset} value={preset} />
+              ))}
+            </datalist>
+            <DirectoryBrowser
+              isOpen={browserOpen}
+              initialPath={browseBasePath(destinationPath)}
+              onSelect={(path) => setDestinationPath(path)}
+              onClose={() => setBrowserOpen(false)}
             />
             <p className="text-[11px] text-tertiary mt-1">
               Optional. Leave empty for the default folder. Supports{" "}
@@ -2414,6 +2491,7 @@ export const RSSPage: React.FC = () => {
         onClose={() => setSeriesModalOpen(false)}
         series={editingSeries}
         feedNames={feedNames}
+        existingSeries={series}
         onSaved={loadAll}
       />
       <SeriesMatchesModal

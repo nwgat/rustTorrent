@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   BsPlus,
   BsPencil,
@@ -6,17 +6,17 @@ import {
   BsDownload,
   BsCheckCircleFill,
   BsBell,
-  BsFolder2Open,
 } from "react-icons/bs";
 import { GoSearch, GoX } from "react-icons/go";
 import debounce from "lodash.debounce";
+import { APIContext } from "../context";
 import { RssAPI } from "../http-api";
 import { formatDuration } from "../helper/formatDuration.js";
-import { DirectoryBrowser } from "./forms/DirectoryBrowser";
 import {
-  browseBasePath,
   collectSeriesSuggestions,
+  formatDirSuggestion,
   loadSeriesDefaults,
+  parentDirForAutocomplete,
   saveSeriesDefaults,
 } from "../helper/rssSeriesPrefs";
 import { useRssStore } from "../stores/rssStore";
@@ -576,13 +576,16 @@ const SeriesModal: React.FC<{
   existingSeries: RssSeries[];
   onSaved: () => void;
 }> = ({ isOpen, onClose, series, feedNames, existingSeries, onSaved }) => {
+  const API = useContext(APIContext);
   const [name, setName] = useState("");
   const [quality, setQuality] = useState("");
   const [releaseGroup, setReleaseGroup] = useState("");
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [destinationPath, setDestinationPath] = useState("");
-  const [browserOpen, setBrowserOpen] = useState(false);
+  const [serverDefaultPath, setServerDefaultPath] = useState("");
+  const [dirSuggestions, setDirSuggestions] = useState<string[]>([]);
+  const dirCacheRef = useRef<Map<string, string[]>>(new Map());
   const [enabled, setEnabled] = useState(true);
   const [episodes, setEpisodes] = useState<RssRuleEpisode[] | null>(null);
   const [episodesError, setEpisodesError] = useState<string | null>(null);
@@ -611,10 +614,12 @@ const SeriesModal: React.FC<{
   const destinationSuggestions = useMemo(
     () =>
       collectSeriesSuggestions([
+        ...dirSuggestions,
+        serverDefaultPath,
         remembered.destinationPath,
         ...existingSeries.map((s) => s.destination_path),
       ]),
-    [existingSeries, remembered.destinationPath],
+    [dirSuggestions, existingSeries, remembered.destinationPath, serverDefaultPath],
   );
 
   useEffect(() => {
@@ -636,6 +641,8 @@ const SeriesModal: React.FC<{
   }, [series, isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    let shouldAutoFill = false;
     if (series) {
       setName(series.name);
       setQuality(series.quality ?? "");
@@ -653,10 +660,65 @@ const SeriesModal: React.FC<{
       setCategory("");
       setDestinationPath(defaults.destinationPath);
       setEnabled(true);
+      shouldAutoFill = !defaults.destinationPath;
     }
-    setBrowserOpen(false);
+    setServerDefaultPath("");
+    setDirSuggestions([]);
+    dirCacheRef.current.clear();
     setError(null);
-  }, [series, isOpen]);
+
+    let cancelled = false;
+    API.browseDirectory()
+      .then((res) => {
+        if (cancelled) return;
+        const formattedCurrent = formatDirSuggestion(res.current);
+        const childDirs = res.entries
+          .filter((entry) => entry.is_dir)
+          .map((entry) => formatDirSuggestion(entry.path));
+        dirCacheRef.current.set(res.current, childDirs);
+        setServerDefaultPath(formattedCurrent);
+        setDirSuggestions(childDirs);
+        if (shouldAutoFill && formattedCurrent) {
+          setDestinationPath((current) => current || formattedCurrent);
+        }
+      })
+      .catch(() => {
+        // Leave destination path and suggestions unchanged if server browse fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [API, series, isOpen]);
+
+  const queryDir = parentDirForAutocomplete(destinationPath);
+  useEffect(() => {
+    if (!isOpen || !queryDir) return;
+    const cached = dirCacheRef.current.get(queryDir);
+    if (cached) {
+      setDirSuggestions(cached);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      API.browseDirectory(queryDir)
+        .then((res) => {
+          if (cancelled) return;
+          const childDirs = res.entries
+            .filter((entry) => entry.is_dir)
+            .map((entry) => formatDirSuggestion(entry.path));
+          dirCacheRef.current.set(queryDir, childDirs);
+          dirCacheRef.current.set(res.current, childDirs);
+          setDirSuggestions(childDirs);
+        })
+        .catch(() => {
+          if (!cancelled) setDirSuggestions([]);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [API, isOpen, queryDir]);
 
   if (!isOpen) return null;
 
@@ -800,35 +862,18 @@ const SeriesModal: React.FC<{
           </div>
           <div>
             <label className={labelCls}>Destination Path</label>
-            <div className="flex gap-2">
-              <input
-                className={`${inputCls} flex-1 font-mono text-sm`}
-                list="rss-destination-presets"
-                value={destinationPath}
-                onChange={(e) => setDestinationPath(e.target.value)}
-                placeholder="e.g. /path/to/tv/{show}/season {season}/"
-              />
-              <button
-                type="button"
-                className="flex items-center gap-1 px-3 py-1.5 border border-divider rounded hover:bg-surface-raised text-secondary hover:text-text transition-colors cursor-pointer focus-ring"
-                onClick={() => setBrowserOpen((open) => !open)}
-                title="Browse directories"
-                aria-label="Browse directories"
-              >
-                <BsFolder2Open className="w-4 h-4" />
-              </button>
-            </div>
+            <input
+              className={`${inputCls} font-mono text-sm`}
+              list="rss-destination-presets"
+              value={destinationPath}
+              onChange={(e) => setDestinationPath(e.target.value)}
+              placeholder="e.g. /path/to/tv/{show}/season {season}/"
+            />
             <datalist id="rss-destination-presets">
               {destinationSuggestions.map((preset) => (
                 <option key={preset} value={preset} />
               ))}
             </datalist>
-            <DirectoryBrowser
-              isOpen={browserOpen}
-              initialPath={browseBasePath(destinationPath)}
-              onSelect={(path) => setDestinationPath(path)}
-              onClose={() => setBrowserOpen(false)}
-            />
             <p className="text-[11px] text-tertiary mt-1">
               Optional. Leave empty for the default folder. Supports{" "}
               <code>{"{show}"}</code>, <code>{"{season}"}</code> (e.g. 1), and{" "}

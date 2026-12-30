@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  browseBasePath,
   collectSeriesSuggestions,
+  formatDirSuggestion,
   loadSeriesDefaults,
+  parentDirForAutocomplete,
   saveSeriesDefaults,
 } from "./rssSeriesPrefs.ts";
 
@@ -65,10 +66,24 @@ test("collectSeriesSuggestions deduplicates case-insensitively and preserves ord
   );
 });
 
-test("browseBasePath strips template placeholder segments", () => {
-  assert.equal(browseBasePath(""), "");
-  assert.equal(browseBasePath("/media/tv"), "/media/tv");
-  assert.equal(browseBasePath("/media/tv/{show}/season {season}/"), "/media/tv");
-  assert.equal(browseBasePath("/{show}"), "/");
-  assert.equal(browseBasePath("{show}"), "");
+test("parentDirForAutocomplete extracts the directory to query", () => {
+  assert.equal(parentDirForAutocomplete(""), null);
+  assert.equal(parentDirForAutocomplete("   "), null);
+  assert.equal(parentDirForAutocomplete("tv"), null);
+  assert.equal(parentDirForAutocomplete("/"), "/");
+  assert.equal(parentDirForAutocomplete("/home/user/tv/"), "/home/user/tv");
+  assert.equal(parentDirForAutocomplete("/home/user/tv/sev"), "/home/user/tv");
+  assert.equal(parentDirForAutocomplete("/home/user/tv/{show}/"), null);
+  assert.equal(parentDirForAutocomplete("C:\\"), "C:\\");
+  assert.equal(parentDirForAutocomplete("C:\\media\\tv\\"), "C:\\media\\tv");
+  assert.equal(parentDirForAutocomplete("C:\\media\\tv\\se"), "C:\\media\\tv");
+});
+
+test("formatDirSuggestion appends a trailing separator cleanly", () => {
+  assert.equal(formatDirSuggestion(""), "");
+  assert.equal(formatDirSuggestion("/"), "/");
+  assert.equal(formatDirSuggestion("/home/user/tv"), "/home/user/tv/");
+  assert.equal(formatDirSuggestion("/home/user/tv/"), "/home/user/tv/");
+  assert.equal(formatDirSuggestion("C:\\media\\tv"), "C:\\media\\tv\\");
+  assert.equal(formatDirSuggestion("C:\\media\\tv\\"), "C:\\media\\tv\\");
 });

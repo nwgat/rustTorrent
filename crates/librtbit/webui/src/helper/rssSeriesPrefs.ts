@@ -99,16 +99,30 @@ export function collectSeriesSuggestions(
 }
 
 /**
- * Strip template placeholder segments (e.g. `{show}`, `{season}`) so
- * DirectoryBrowser opens at the existing parent directory.
+ * Extract the directory to query for autocomplete suggestions as the user types
+ * a destination path (e.g. `/home/user/tv/` or `/home/user/tv/s` -> `/home/user/tv`).
+ * Returns null when the input has no directory separator or contains template
+ * placeholders such as `{show}`.
  */
-export function browseBasePath(destinationPath: string): string {
+export function parentDirForAutocomplete(destinationPath: string): string | null {
   const trimmed = destinationPath.trim();
+  if (!trimmed || trimmed.includes("{")) return null;
+  const slashIndex = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (slashIndex === -1) return null;
+  if (slashIndex === 0) return trimmed.slice(0, 1);
+  // Preserve Windows drive roots like `C:\`.
+  if (slashIndex === 2 && trimmed[1] === ":") return trimmed.slice(0, 3);
+  return trimmed.slice(0, slashIndex);
+}
+
+/**
+ * Append a trailing path separator so selecting a directory suggestion lets
+ * the user immediately keep typing or autocomplete the next level.
+ */
+export function formatDirSuggestion(dirPath: string): string {
+  const trimmed = dirPath.trim();
   if (!trimmed) return "";
-  const placeholderIndex = trimmed.indexOf("{");
-  if (placeholderIndex === -1) return trimmed;
-  const before = trimmed.slice(0, placeholderIndex);
-  const slashIndex = Math.max(before.lastIndexOf("/"), before.lastIndexOf("\\"));
-  if (slashIndex === -1) return "";
-  return slashIndex === 0 ? before.slice(0, 1) : before.slice(0, slashIndex);
+  if (trimmed.endsWith("/") || trimmed.endsWith("\\")) return trimmed;
+  const sep = trimmed.includes("\\") && !trimmed.includes("/") ? "\\" : "/";
+  return `${trimmed}${sep}`;
 }

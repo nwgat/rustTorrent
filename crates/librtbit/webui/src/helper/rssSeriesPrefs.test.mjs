@@ -54,6 +54,21 @@ test("saveSeriesDefaults persists trimmed non-empty values and preserves prior o
     releaseGroup: "GroupA",
     destinationPath: "/tv/{show}",
   });
+
+  // Template placeholders ({show}, {season}, {season_padded}) are preserved verbatim.
+  saveSeriesDefaults(
+    { destinationPath: " /tv/{show}/Season {season_padded}/ " },
+    store,
+  );
+  assert.equal(
+    loadSeriesDefaults(store).destinationPath,
+    "/tv/{show}/Season {season_padded}/",
+  );
+  saveSeriesDefaults({ destinationPath: "/tv/{show}/season {season}/" }, store);
+  assert.equal(
+    loadSeriesDefaults(store).destinationPath,
+    "/tv/{show}/season {season}/",
+  );
 });
 
 test("collectSeriesSuggestions deduplicates case-insensitively and preserves order", () => {

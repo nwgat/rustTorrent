@@ -68,25 +68,31 @@ fn main() {
         let webui_dir = Path::new("webui");
         let webui_src_dir = webui_dir.join("src");
 
-        println!("cargo:rerun-if-changed={}", webui_src_dir.to_str().unwrap());
-        println!(
-            "cargo:rerun-if-changed={}",
-            webui_dir.join("package.json").to_str().unwrap()
-        );
-        println!(
-            "cargo:rerun-if-changed={}",
-            webui_dir.join("package-lock.json").to_str().unwrap()
-        );
+        println!("cargo:rerun-if-env-changed=RTBIT_SKIP_WEBUI_BUILD");
+        let skip_webui_build = std::env::var_os("RTBIT_SKIP_WEBUI_BUILD")
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
 
-        // Skip `npm ci` when `node_modules` is already up to date with the
-        // lockfile and manifest (e.g. repeated local builds after editing `webui/src`).
-        if needs_npm_ci(webui_dir) {
-            // Registry connections can reset during slow cross-architecture
-            // container builds. Retry only the network-dependent install step;
-            // keep the deterministic build command fail-fast.
-            run_cmd_with_retry(webui_dir, "npm ci --no-audit --no-fund", 3).unwrap();
+        if !skip_webui_build {
+            println!("cargo:rerun-if-changed={}", webui_src_dir.to_str().unwrap());
+            println!(
+                "cargo:rerun-if-changed={}",
+                webui_dir.join("package.json").to_str().unwrap()
+            );
+            println!(
+                "cargo:rerun-if-changed={}",
+                webui_dir.join("package-lock.json").to_str().unwrap()
+            );
+
+            // Skip `npm ci` when `node_modules` is already up to date with the
+            // lockfile and manifest (e.g. repeated local builds after editing `webui/src`).
+            if needs_npm_ci(webui_dir) {
+                // Registry connections can reset during slow cross-architecture
+                // container builds. Retry only the network-dependent install step;
+                // keep the deterministic build command fail-fast.
+                run_cmd_with_retry(webui_dir, "npm ci --no-audit --no-fund", 3).unwrap();
+            }
+            run_cmd(webui_dir, "npm run build").unwrap();
         }
-        run_cmd(webui_dir, "npm run build").unwrap();
         write_asset_manifest(&webui_dir.join("dist")).unwrap();
     }
 }

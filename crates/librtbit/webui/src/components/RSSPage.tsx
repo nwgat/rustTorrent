@@ -614,13 +614,15 @@ const SeriesModal: React.FC<{
   const destinationSuggestions = useMemo(
     () =>
       collectSeriesSuggestions([
+        remembered.destinationPath,
         ...dirSuggestions,
         serverDefaultPath,
-        remembered.destinationPath,
         ...existingSeries.map((s) => s.destination_path),
       ]),
     [dirSuggestions, existingSeries, remembered.destinationPath, serverDefaultPath],
   );
+  const existingSeriesRef = useRef(existingSeries);
+  existingSeriesRef.current = existingSeries;
 
   useEffect(() => {
     setEpisodes(null);
@@ -653,14 +655,20 @@ const SeriesModal: React.FC<{
       setEnabled(series.enabled);
     } else {
       const defaults = loadSeriesDefaults();
+      const existingDest =
+        [...existingSeriesRef.current]
+          .reverse()
+          .find((s) => s.destination_path?.trim())
+          ?.destination_path?.trim() ?? "";
+      const initialDest = defaults.destinationPath || existingDest;
       setName("");
       setQuality(defaults.quality);
       setReleaseGroup(defaults.releaseGroup);
       setSelectedFeeds([]);
       setCategory("");
-      setDestinationPath(defaults.destinationPath);
+      setDestinationPath(initialDest);
       setEnabled(true);
-      shouldAutoFill = !defaults.destinationPath;
+      shouldAutoFill = !initialDest;
     }
     setServerDefaultPath("");
     setDirSuggestions([]);

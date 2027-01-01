@@ -249,6 +249,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: "1.101.0"
+          components: rustfmt,clippy
           targets: ${{ matrix.target }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
@@ -260,7 +261,7 @@ jobs:
           key: alpine-${{ matrix.target }}
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build rtbit for Alpine ${{ matrix.arch }} (${{ matrix.target }})
-        run: cargo zigbuild --profile release-github -p rtbit --target "${{ matrix.target }}" --no-default-features --features default-tls
+        run: cargo zigbuild --profile release-github -p rtbit --target "${{ matrix.target }}" --no-default-features --features default-tls,openssl-vendored
 
   webui:
     needs: changes

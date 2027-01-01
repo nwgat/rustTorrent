@@ -92,7 +92,7 @@ jobs:
           key: test-build-windows-amd64
           cache-on-failure: true
       - name: Build rtbit for windows-amd64
-        run: cargo build --profile release-github -p rtbit --target x86_64-pc-windows-gnu
+        run: cargo build --profile release-github -p rtbit --target x86_64-pc-windows-gnu --features openssl-vendored
       - name: Inspect binary
         run: file target/x86_64-pc-windows-gnu/release-github/rtbit.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

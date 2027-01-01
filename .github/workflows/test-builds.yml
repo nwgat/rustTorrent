@@ -109,3 +109,40 @@ jobs:
           path: target/${{ matrix.target }}/release-github/rtbit
           retention-days: 7
           if-no-files-found: error
+
+  publish-release:
+    name: publish-release
+    needs: [linux-amd64, windows-amd64, alpine]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: artifacts
+      - name: Collect release assets
+        run: |
+          mkdir -p dist
+          cp artifacts/rtbit-linux-amd64/rtbit dist/rtbit-linux-amd64
+          cp artifacts/rtbit-windows-amd64/rtbit.exe dist/rtbit-windows-amd64.exe
+          cp artifacts/rtbit-alpine-x86_64/rtbit dist/rtbit-alpine-x86_64
+          cp artifacts/rtbit-alpine-aarch64/rtbit dist/rtbit-alpine-aarch64
+          cp artifacts/rtbit-alpine-armhf/rtbit dist/rtbit-alpine-armhf
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+      - name: Publish prerelease to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="test-${SHORT_SHA}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "Main test build (${SHORT_SHA})" \
+              --notes "Automated test builds from \`main\` commit ${GITHUB_SHA}."
+          fi

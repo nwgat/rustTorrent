@@ -3,7 +3,7 @@ name: Test Builds
 on:
   workflow_dispatch:
   push:
-    branches: [feat/letsencrypt-ip-cert, main]
+    branches: [main]
 
 permissions:
   contents: read

@@ -1187,6 +1187,10 @@ export const MockAPI: RtbitAPI & { getVersion: () => Promise<string> } = {
         human_readable: `${uploadSpeed.toFixed(1)} MB/s`,
       },
       uptime_seconds: Math.floor(Date.now() / 1000) % 86400,
+      disk_space: {
+        free_bytes: 320 * 1024 ** 3,
+        total_bytes: 1024 * 1024 ** 3,
+      },
     };
   },
 

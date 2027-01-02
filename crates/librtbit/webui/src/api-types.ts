@@ -784,6 +784,7 @@ export interface RtbitAPI {
 
   // Seed limits
   getSeedLimits: () => Promise<SeedLimitsConfig>;
+  getScrubbedLog: () => Promise<string>;
   getAdvanced: () => Promise<AdvancedConfig>;
   setAdvanced: (config: AdvancedConfig) => Promise<void>;
   getProxy: () => Promise<ProxyConfig>;
